@@ -1,0 +1,402 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Avant-Garde Taxi: Anomaly Edition</title>
+    <style>
+        body { margin: 0; overflow: hidden; background-color: #000; font-family: 'Courier New', Courier, monospace; }
+        canvas { display: block; }
+        
+        #hud {
+            position: absolute; top: 20px; left: 50%; transform: translateX(-50%); color: #0f0; 
+            background: rgba(0, 0, 0, 0.9); padding: 15px; border: 2px solid #0f0;
+            text-transform: uppercase; z-index: 1000; text-shadow: 0 0 5px #0f0;
+            pointer-events: none; text-align: center; width: 300px;
+        }
+        #hud h1 { margin: 0 0 10px 0; font-size: 24px; color: #ff0055; text-shadow: 0 0 10px #ff0055; animation: blink 0.5s infinite;}
+        .metric { font-size: 18px; margin-bottom: 5px; font-weight: bold; }
+        
+        @keyframes blink { 0%, 100% { opacity: 1; } 50% { opacity: 0.5; } }
+
+        .popup-ad {
+            position: absolute; width: 25vw; max-width: 300px; height: 200px; 
+            background: #fff; border: 3px solid #ff0000;
+            box-shadow: 5px 5px 15px rgba(255,0,0,0.8);
+            display: flex; flex-direction: column;
+            z-index: 999; cursor: crosshair; overflow: hidden;
+            animation: glitch 0.3s infinite;
+        }
+
+        @keyframes glitch {
+            0% { transform: translate(0, 0) skewX(0deg); filter: hue-rotate(0deg); }
+            25% { transform: translate(3px, -3px) skewX(2deg); filter: hue-rotate(90deg); }
+            50% { transform: translate(-3px, 3px) skewX(-2deg); filter: hue-rotate(180deg); }
+            75% { transform: translate(3px, 3px) skewX(1deg); filter: hue-rotate(270deg); }
+            100% { transform: translate(0, 0) skewX(0deg); filter: hue-rotate(360deg); }
+        }
+
+        .ad-badge {
+            position: absolute; top: 0; right: 0;
+            background: rgba(255,255,255,1); color: #1a73e8;
+            font-family: Arial, sans-serif; font-weight: bold; font-size: 11px;
+            padding: 2px 6px; border-bottom-left-radius: 4px; border-left: 1px solid #ccc;
+            border-bottom: 1px solid #ccc; z-index: 2;
+        }
+
+        .popup-ad img { width: 100%; height: 100%; object-fit: cover; }
+        
+        /* 结算屏幕基础样式 */
+        #game-over {
+            display: none; position: absolute; top: 0; left: 0; width: 100vw; height: 100vh;
+            background: rgba(0, 0, 0, 0.95); color: white; flex-direction: column;
+            align-items: center; justify-content: center; z-index: 2000; 
+            text-align: center; perspective: 1000px; /* 激活 3D 空间 */
+        }
+
+        /* --- 核心修复：纯 CSS 制作的 3D Meme 文字 --- */
+        .meme-3d-text {
+            font-family: 'Impact', 'Arial Black', sans-serif;
+            font-size: 70px;
+            color: #e0e0e0;
+            text-transform: uppercase;
+            line-height: 1.1;
+            margin-bottom: 40px;
+            transform-style: preserve-3d;
+            animation: spinMeme 4s linear infinite;
+            /* 利用多层阴影堆叠出极具金属感的 3D 厚度 */
+            text-shadow: 
+                1px 1px 0 #b3b3b3, 
+                2px 2px 0 #a6a6a6, 
+                3px 3px 0 #9a9a9a, 
+                4px 4px 0 #8d8d8d, 
+                5px 5px 0 #808080, 
+                6px 6px 0 #747474, 
+                7px 7px 0 #676767, 
+                8px 8px 0 #5a5a5a, 
+                9px 9px 0 #4e4e4e, 
+                10px 10px 0 #414141, 
+                15px 15px 25px rgba(255,0,85,0.8); /* 底部加上狂暴的红光 */
+        }
+
+        /* 3D 旋转动画 */
+        @keyframes spinMeme {
+            0% { transform: rotateY(0deg) rotateX(15deg); }
+            100% { transform: rotateY(360deg) rotateX(15deg); }
+        }
+
+        /* 数据统计文字 */
+        .stats-text {
+            font-size: 30px; margin: 10px 0; color: #fff;
+            text-shadow: 2px 2px 0 #ff0055;
+            font-family: 'Courier New', Courier, monospace;
+            font-weight: bold;
+        }
+    </style>
+</head>
+<body>
+
+    <div id="hud">
+        <h1>⚠ SYSTEM LOAD ⚠</h1>
+        <div class="metric" id="passengers">Passengers: 0 / 5</div>
+        <div class="metric" id="energy-meter">Power: 0 W</div>
+        <div class="metric" id="total-consumed">Energy: 0 J</div>
+        <div class="metric" id="fps-counter">FPS: 60</div>
+    </div>
+
+    <div id="game-over">
+        <div class="meme-3d-text">All passengers<br>have been picked up</div>
+        <div class="stats-text" id="final-time"></div>
+        <div class="stats-text" id="final-energy"></div>
+    </div>
+
+    <script type="importmap">
+        {
+            "imports": {
+                "three": "https://cdnjs.cloudflare.com/ajax/libs/three.js/0.160.0/three.module.js",
+                "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/"
+            }
+        }
+    </script>
+
+    <script type="module">
+        import * as THREE from 'three';
+        import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+
+        const scene = new THREE.Scene();
+        scene.fog = new THREE.FogExp2(0x111111, 0.002);
+
+        const camera = new THREE.PerspectiveCamera(60, window.innerWidth / window.innerHeight, 0.1, 1000);
+        camera.position.set(0, 110, 0); 
+        camera.lookAt(0, 0, 0);
+
+        const renderer = new THREE.WebGLRenderer({ antialias: false }); 
+        renderer.setSize(window.innerWidth, window.innerHeight);
+        renderer.shadowMap.enabled = true;
+        renderer.shadowMap.type = THREE.PCFSoftShadowMap; 
+        document.body.appendChild(renderer.domElement);
+
+        const ambientLight = new THREE.AmbientLight(0xffffff, 2.5); 
+        scene.add(ambientLight);
+
+        const sunLight = new THREE.DirectionalLight(0xffffff, 3.0);
+        sunLight.position.set(50, 100, 50);
+        sunLight.castShadow = true;
+        scene.add(sunLight);
+
+        const lights = [];
+        for(let i=0; i<3; i++) {
+            const light = new THREE.PointLight(0xffffff, 200, 200); 
+            scene.add(light);
+            lights.push(light);
+        }
+
+        function mapTo3D(x, y) {
+            return { x: (x - 500) / 10, z: (y - 500) / 10 };
+        }
+
+        const rawPoints = [
+            {x: 120, y: 80},  {x: 250, y: 740}, 
+            {x: 810, y: 420}, {x: 670, y: 910}, {x: 920, y: 150}
+        ];
+
+        const gltfLoader = new GLTFLoader();
+        
+        let mainCarModel;
+        const carMat = new THREE.MeshStandardMaterial({ 
+            color: 0xff1111, 
+            metalness: 0.8,  
+            roughness: 0.2   
+        });
+
+        gltfLoader.load('./asset/car.glb', (gltf) => {
+            mainCarModel = gltf.scene;
+            mainCarModel.scale.setScalar(3.0);
+            mainCarModel.traverse((child) => {
+                if(child.isMesh) {
+                    child.material = carMat;
+                    child.castShadow = true;
+                }
+            });
+            scene.add(mainCarModel);
+        });
+
+        const treeMat = new THREE.MeshStandardMaterial({ 
+            color: 0x11ff33, 
+            metalness: 0.7, 
+            roughness: 0.3
+        });
+        const trees = []; 
+
+        gltfLoader.load('./asset/tree.glb', (gltf) => {
+            const baseTree = gltf.scene;
+            baseTree.traverse((child) => {
+                if(child.isMesh) {
+                    child.material = treeMat;
+                    child.castShadow = true;
+                }
+            });
+
+            const treeCount = 200;
+            const cols = Math.floor(Math.sqrt(treeCount * (200 / 200)));
+            const colSpacing = 200 / cols;
+            const rows = Math.ceil(treeCount / cols);
+            const rowSpacing = 200 / rows;
+
+            for (let i = 0; i < treeCount; i++) {
+                const cloneTree = baseTree.clone();
+                const row = Math.floor(i / cols);
+                const col = i % cols;
+                const x = -100 + col * colSpacing + (Math.random() - 0.5) * 8;
+                const z = -100 + row * rowSpacing + (Math.random() - 0.5) * 8;
+                
+                cloneTree.position.set(x, 0, z);
+                cloneTree.scale.setScalar(3.0 + Math.random() * 2); 
+                cloneTree.rotation.y = Math.random() * Math.PI;
+                scene.add(cloneTree);
+                trees.push(cloneTree);
+            }
+        });
+
+        const ground = new THREE.Mesh(
+            new THREE.PlaneGeometry(200, 200, 10, 10),
+            new THREE.MeshStandardMaterial({ color: 0x222222 }) 
+        );
+        ground.rotation.x = -Math.PI / 2;
+        ground.position.y = -2;
+        ground.receiveShadow = true;
+        scene.add(ground);
+
+        const passengers = [];
+        let passengersCollected = 0;
+        let totalEnergy = 0;
+        const smokes = []; 
+        const speed = 1.2;
+        const startTime = performance.now();
+
+        rawPoints.forEach((point) => {
+            const pos3D = mapTo3D(point.x, point.y);
+            const geo = new THREE.OctahedronGeometry(2.5, 2); 
+            const mat = new THREE.MeshStandardMaterial({ color: 0xffff00, emissive: 0xaa5500 });
+            const pMesh = new THREE.Mesh(geo, mat);
+            pMesh.position.set(pos3D.x, 0, pos3D.z);
+            pMesh.castShadow = true;
+            pMesh.userData = { collected: false };
+            scene.add(pMesh);
+            passengers.push(pMesh);
+        });
+
+        const keys = { w: false, a: false, s: false, d: false, ArrowUp: false, ArrowDown: false, ArrowLeft: false, ArrowRight: false };
+        window.addEventListener('keydown', (e) => keys[e.key] = true);
+        window.addEventListener('keyup', (e) => keys[e.key] = false);
+
+        let popupCount = 0;
+        
+        function spawnAd() {
+            if(passengersCollected >= 5) return; 
+            const ad = document.createElement('div');
+            ad.className = 'popup-ad';
+            
+            const isLeft = Math.random() > 0.5;
+            if (isLeft) ad.style.left = (Math.random() * 15) + 'vw';
+            else ad.style.right = (Math.random() * 15) + 'vw';
+            ad.style.top = (Math.random() * 70) + 'vh';
+            
+            const randomImgUrl = `https://picsum.photos/400/300?random=${Math.random()}`;
+            ad.innerHTML = `<div class="ad-badge">Ad by Google ⓘ</div><img src="${randomImgUrl}" alt="Fake Ad">`;
+            document.body.appendChild(ad);
+            popupCount++;
+            
+            ad.addEventListener('click', () => {
+                ad.remove();
+                popupCount--;
+                spawnAd(); setTimeout(spawnAd, 100); 
+            });
+
+            setTimeout(() => {
+                if(ad.parentNode) { ad.remove(); popupCount--; }
+            }, 8000);
+        }
+
+        setInterval(spawnAd, 500); 
+
+        let lastTime = performance.now();
+        let frameCount = 0;
+        let currentFps = 60;
+
+        function animate() {
+            if (passengersCollected >= 5) return; 
+
+            requestAnimationFrame(animate);
+
+            const now = performance.now();
+            const delta = now - lastTime;
+            frameCount++;
+
+            if (delta >= 1000) {
+                currentFps = frameCount;
+                frameCount = 0;
+                lastTime = now;
+                document.getElementById('fps-counter').innerText = `FPS: ${currentFps}`;
+            }
+
+            let isMoving = false;
+            if (mainCarModel) {
+                let moveX = 0;
+                let moveZ = 0;
+                if (keys.w || keys.ArrowUp) moveZ -= speed;
+                if (keys.s || keys.ArrowDown) moveZ += speed;
+                if (keys.a || keys.ArrowLeft) moveX -= speed;
+                if (keys.d || keys.ArrowRight) moveX += speed;
+
+                if (moveX !== 0 || moveZ !== 0) {
+                    isMoving = true;
+                    const length = Math.sqrt(moveX * moveX + moveZ * moveZ);
+                    const normX = (moveX / length) * speed;
+                    const normZ = (moveZ / length) * speed;
+                    mainCarModel.position.x += normX;
+                    mainCarModel.position.z += normZ;
+                    mainCarModel.rotation.y = Math.atan2(normX, normZ) + Math.PI; 
+                }
+            }
+
+            const time = now * 0.001;
+            lights[0].position.set(0 + Math.sin(time)*40, 30, 0 + Math.cos(time)*40);
+            lights[1].position.set(0 + Math.cos(time)*40, 30, 0 + Math.sin(time)*40);
+
+            if (isMoving && mainCarModel) {
+                const smokeGeo = new THREE.SphereGeometry(1.5 + Math.random(), 8, 8);
+                const smokeMat = new THREE.MeshStandardMaterial({ color: 0x333333, transparent: true, opacity: 0.8 });
+                const smoke = new THREE.Mesh(smokeGeo, smokeMat);
+                smoke.position.set(mainCarModel.position.x + (Math.random()-0.5)*2, 1, mainCarModel.position.z + (Math.random()-0.5)*2);
+                scene.add(smoke);
+                smokes.push(smoke);
+            }
+
+            for (let i = smokes.length - 1; i >= 0; i--) {
+                const s = smokes[i];
+                s.position.y += 0.3;
+                s.scale.multiplyScalar(1.05);
+                s.material.opacity -= 0.02;
+                if (s.material.opacity <= 0) {
+                    scene.remove(s);
+                    s.geometry.dispose();
+                    s.material.dispose();
+                    smokes.splice(i, 1);
+                }
+            }
+
+            for (let t of trees) {
+                t.rotation.y += 0.01;
+            }
+
+            if (mainCarModel) {
+                for (let p of passengers) {
+                    if (!p.userData.collected) {
+                        p.rotation.y += 0.05;
+                        p.rotation.z += 0.02;
+                        if (mainCarModel.position.distanceTo(p.position) < 6.0) {
+                            p.userData.collected = true;
+                            scene.remove(p);
+                            passengersCollected++;
+                            document.getElementById('passengers').innerText = `Passengers: ${passengersCollected} / 5`;
+                            
+                            if(passengersCollected >= 5) {
+                                const timeElapsed = ((performance.now() - startTime) / 1000).toFixed(1);
+                                document.getElementById('game-over').style.display = 'flex';
+                                document.getElementById('final-time').innerText = `Total Time: ${timeElapsed} Seconds`;
+                                document.getElementById('final-energy').innerHTML = `Energy Used: <strong style="color:#0f0">${Math.floor(totalEnergy)} Joules</strong>`;
+                            }
+                        }
+                    }
+                }
+            }
+
+            const basePower = 45; 
+            const smokePower = smokes.length * 1.5; 
+            const domPower = popupCount * 5; 
+            const treePenalty = trees.length * 0.2; 
+            const fpsPenalty = Math.max(0, (60 - currentFps) * 2); 
+
+            const currentWatts = basePower + smokePower + domPower + treePenalty + fpsPenalty;
+            const simulatedDeltaTime = (performance.now() - (lastTime - delta)) / 1000;
+            totalEnergy += currentWatts * simulatedDeltaTime;
+
+            document.getElementById('energy-meter').innerText = `Power: ${Math.floor(currentWatts)} W`;
+            document.getElementById('total-consumed').innerText = `Energy: ${Math.floor(totalEnergy)} J`;
+            
+            if (mainCarModel && currentWatts > 250) {
+                camera.position.x = mainCarModel.position.x * 0.02 + (Math.random() - 0.5) * 1.0;
+                camera.position.z = mainCarModel.position.z * 0.02 + (Math.random() - 0.5) * 1.0;
+            } else {
+                camera.position.x = 0;
+                camera.position.z = 0;
+            }
+
+            renderer.render(scene, camera);
+        }
+
+        animate();
+    </script>
+</body>
+</html>
